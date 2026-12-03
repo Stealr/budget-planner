@@ -119,7 +119,7 @@ Liquibase добавляет десять стандартных категор�
 Пример тела POST и PUT:
 
 ```json
-{"name":"Общежитие","amount":3500,"categoryId":3,"dayOfMonth":31,"remindersEnabled":true}
+{ "name": "Общежитие", "amount": 3500, "categoryId": 3, "dayOfMonth": 31, "remindersEnabled": true }
 ```
 
 Для платежа нужна активная категория расходов. Если в месяце нет заданного
