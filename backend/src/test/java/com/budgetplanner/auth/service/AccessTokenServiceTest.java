@@ -9,6 +9,8 @@ import java.time.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 class AccessTokenServiceTest {
+    // EntityManager is a Mockito mock; no real persistence context is opened.
+    @SuppressWarnings("PMD.CloseResource")
     @Test void storesOnlyHashWithConfiguredExpirationAndCleansExpiredTokens() {
         var em = mock(EntityManager.class);
         var tokens = mock(UserAccessTokenRepository.class);
