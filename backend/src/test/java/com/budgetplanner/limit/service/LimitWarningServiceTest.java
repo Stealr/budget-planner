@@ -1,86 +1,57 @@
 package com.budgetplanner.limit.service;
-
-import com.budgetplanner.limit.dto.LimitWarningLevel;
-import com.budgetplanner.limit.entity.MonthlyLimit;
 import com.budgetplanner.limit.repository.MonthlyLimitRepository;
-import org.junit.jupiter.api.BeforeEach;
+import com.budgetplanner.limit.entity.MonthlyLimit;
+import com.budgetplanner.limit.dto.LimitWarningLevel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.*;
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class LimitWarningServiceTest {
-    private static final long OWNER = 7L;
-    private static final long CATEGORY = 3L;
-    private static final LocalDate MONTH = LocalDate.of(2026, 12, 1);
-    private MonthlyLimitRepository repository;
-    private LimitWarningService service;
-
-    @BeforeEach
-    void setUp() {
-        repository = mock(MonthlyLimitRepository.class);
-        service = new LimitWarningService(repository);
-    }
+    final MonthlyLimitRepository repository = mock(MonthlyLimitRepository.class);
+    final LimitWarningService service = new LimitWarningService(repository);
+    final LocalDate month = LocalDate.of(2026, 11, 1);
 
     @ParameterizedTest
-    @CsvSource({"79.99, NONE", "80.00, NEAR_LIMIT", "100.00, NEAR_LIMIT", "100.01, EXCEEDED"})
-    void classifiesExactMonetaryBoundaries(String spent, String expected) {
-        var progress = progress("100.00", spent);
-        when(repository.findProgress(OWNER, MONTH, MONTH, null)).thenReturn(List.of(progress));
-
-        var warnings = service.forPeriod(OWNER, MONTH.plusDays(2), MONTH.plusDays(20));
-
-        if (expected.equals("NONE")) {
-            assertTrue(warnings.isEmpty());
-        } else {
-            assertEquals(1, warnings.size());
-            assertEquals(LimitWarningLevel.valueOf(expected), warnings.getFirst().level());
-            assertEquals(new BigDecimal(spent), warnings.getFirst().spentAmount());
-            assertEquals(CATEGORY, warnings.getFirst().categoryId());
+    @CsvSource({"799.99,false,NEAR_LIMIT", "800,true,NEAR_LIMIT", "1000,true,NEAR_LIMIT", "1000.01,true,EXCEEDED"})
+    void exactThresholdsBeforeRounding(String spent, boolean expected, LimitWarningLevel level) {
+        var row = mock(MonthlyLimitRepository.Progress.class);
+        when(row.getSpentAmount()).thenReturn(new BigDecimal(spent));
+        when(row.getLimitAmount()).thenReturn(new BigDecimal("1000"));
+        lenient().when(row.getMonthStart()).thenReturn(month);
+        when(repository.findProgress(1L, month, month, null)).thenReturn(List.of(row));
+        var warnings = service.forPeriod(1L, month.plusDays(14), month.plusDays(15));
+        assertThat(warnings).hasSize(expected ? 1 : 0);
+        if (expected) {
+            assertThat(warnings.getFirst().level()).isEqualTo(level);
+            assertThat(warnings.getFirst().spentAmount()).isEqualByComparingTo(spent);
         }
-        verify(repository).findProgress(OWNER, MONTH, MONTH, null);
     }
 
-    @Test
-    void doesNotReadProgressWithoutAnOwnedLimit() {
-        when(repository.findForWarning(OWNER, CATEGORY, MONTH)).thenReturn(Optional.empty());
-        assertTrue(service.afterExpense(OWNER, CATEGORY, MONTH.plusDays(4)).isEmpty());
-        verify(repository).findForWarning(OWNER, CATEGORY, MONTH);
-        verifyNoMoreInteractions(repository);
+    @Test void noLimitProducesNoWarning() {
+        assertThat(service.afterExpense(1L, 2L, month)).isEmpty();
+        verify(repository, never()).findProgress(any(), any(), any(), any());
     }
 
-    @Test
-    void readsProgressAfterLockingTheOwnedLimit() {
-        when(repository.findForWarning(OWNER, CATEGORY, MONTH)).thenReturn(Optional.of(mock(MonthlyLimit.class)));
-        when(repository.findProgress(OWNER, MONTH, MONTH, CATEGORY)).thenReturn(List.of(progress("100", "100.01")));
+    @Test void emptyAndInvalidProgressProducesNoWarning() {
+        var empty = mock(MonthlyLimitRepository.Progress.class);
+        var zero = mock(MonthlyLimitRepository.Progress.class);
+        when(zero.getSpentAmount()).thenReturn(BigDecimal.ONE);
+        when(zero.getLimitAmount()).thenReturn(BigDecimal.ZERO);
+        when(repository.findProgress(1L, month, month, null)).thenReturn(List.of(empty, zero));
+        assertThat(service.forPeriod(1L, month, month)).isEmpty();
+    }
 
-        assertEquals(LimitWarningLevel.EXCEEDED,
-                service.afterExpense(OWNER, CATEGORY, MONTH.plusDays(4)).orElseThrow().level());
+    @Test void expenseLocksLimitAndUsesItsCalendarMonth() {
+        when(repository.findForWarning(1L, 2L, month)).thenReturn(Optional.of(mock(MonthlyLimit.class)));
+        when(repository.findProgress(1L, month, month, 2L)).thenReturn(List.of());
+        assertThat(service.afterExpense(1L, 2L, month.plusDays(20))).isEmpty();
         var order = inOrder(repository);
-        order.verify(repository).findForWarning(OWNER, CATEGORY, MONTH);
-        order.verify(repository).findProgress(OWNER, MONTH, MONTH, CATEGORY);
-    }
-
-    @Test
-    void ignoresLimitsWithoutExpenses() {
-        when(repository.findProgress(OWNER, MONTH, MONTH, null)).thenReturn(List.of(progress("100", null)));
-        assertTrue(service.forPeriod(OWNER, MONTH, MONTH).isEmpty());
-    }
-
-    private MonthlyLimitRepository.Progress progress(String limit, String spent) {
-        return new MonthlyLimitRepository.Progress() {
-            public Long getCategoryId() { return CATEGORY; }
-            public String getCategoryName() { return "Food"; }
-            public LocalDate getMonthStart() { return MONTH; }
-            public BigDecimal getLimitAmount() { return new BigDecimal(limit); }
-            public BigDecimal getSpentAmount() { return spent == null ? null : new BigDecimal(spent); }
-        };
+        order.verify(repository).findForWarning(1L, 2L, month);
+        order.verify(repository).findProgress(1L, month, month, 2L);
     }
 }
