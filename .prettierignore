@@ -3,3 +3,6 @@ docs/backlog.md
 docs/traceability.md
 package-lock.json
 frontend/test-results/
+**/build/
+**/dist/
+**/coverage/
