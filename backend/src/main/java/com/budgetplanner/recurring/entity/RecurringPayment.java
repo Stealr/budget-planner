@@ -1,6 +1,7 @@
 package com.budgetplanner.recurring.entity;
 
 import com.budgetplanner.category.entity.Category;
+import com.budgetplanner.transaction.entity.TransactionSource;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -29,6 +30,14 @@ public class RecurringPayment {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "category_id", nullable = false)
     private Category category;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private TransactionSource source = TransactionSource.CARD;
+
+    public void changeSource(TransactionSource source) {
+        this.source = source;
+    }
 
     @Column(name = "day_of_month", nullable = false)
     private int dayOfMonth;

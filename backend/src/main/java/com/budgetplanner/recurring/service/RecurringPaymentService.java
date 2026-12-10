@@ -96,7 +96,7 @@ public class RecurringPaymentService {
         }
 
         var operation = transactions.create(ownerId, new TransactionRequest(payment.getAmount(), CategoryType.EXPENSE,
-                payment.getCategory().getId(), payment.getName(), today));
+                payment.getCategory().getId(), payment.getName(), today, payment.getSource()));
         confirmations.save(new PaymentConfirmation(payment, dueDate, operation.id()));
         return new PaymentConfirmationResponse(paymentId, dueDate, operation.id(), operation.limitWarning());
     }
@@ -108,6 +108,7 @@ public class RecurringPaymentService {
             throw new BusinessConflictException("Recurring payments require an active expense category");
         }
 
+        payment.changeSource(request.source());
         payment.update(request.name().strip(), request.amount(), category,
                 request.dayOfMonth(), request.remindersEnabled());
     }
@@ -120,12 +121,12 @@ public class RecurringPaymentService {
     private static RecurringPaymentResponse toResponse(RecurringPayment payment) {
         return new RecurringPaymentResponse(payment.getId(), payment.getName(), payment.getAmount(),
                 payment.getCategory().getId(), payment.getCategory().getName(), payment.getDayOfMonth(),
-                payment.isRemindersEnabled());
+                payment.isRemindersEnabled(), payment.getSource());
     }
 
     private static PaymentReminderResponse toReminder(RecurringPayment payment, LocalDate dueDate) {
         return new PaymentReminderResponse(payment.getId(), payment.getName(), payment.getAmount(),
-                payment.getCategory().getId(), payment.getCategory().getName(), dueDate);
+                payment.getCategory().getId(), payment.getCategory().getName(), dueDate, payment.getSource());
     }
 
     private record Occurrence(Long paymentId, LocalDate monthStart) {}

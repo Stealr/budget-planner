@@ -247,4 +247,256 @@ class BusinessIntegrationTest {
         mvc.perform(post("/api/v1/auth/login").contentType("application/json").content("{\"email\":\""+email+"\",\"password\":\"wrong\"}"))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Autowired com.budgetplanner.statement.service.StatementImportService statements;
+    @Autowired com.budgetplanner.account.service.AccountService accountService;
+    @Autowired com.budgetplanner.auth.repository.UserAccountRepository accountRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    private byte[] statementPdf(String... lines) throws java.io.IOException {
+        try (var pdf = new org.apache.pdfbox.pdmodel.PDDocument();
+             var bytes = new java.io.ByteArrayOutputStream()) {
+            var page = new org.apache.pdfbox.pdmodel.PDPage();
+            pdf.addPage(page);
+            try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, page)) {
+                content.beginText();
+                content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 10);
+                content.setLeading(15);
+                content.newLineAtOffset(30, 750);
+                for (String line : lines) {
+                    content.showText(line);
+                    content.newLine();
+                }
+                content.endText();
+            }
+            pdf.save(bytes);
+            return bytes.toByteArray();
+        }
+    }
+
+    private com.budgetplanner.statement.dto.StatementConfirmationRequest confirmRows(
+            com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow... selected) {
+        return new com.budgetplanner.statement.dto.StatementConfirmationRequest(java.util.List.of(selected));
+    }
+
+    @Test
+    void sourceFiltersAndTotalsApplyToWholeSelection() {
+        var category = categories.create(owner, new CategoryRequest("Sources", CategoryType.EXPENSE));
+        var income = categories.list(owner, false).stream().filter(c -> c.type() == CategoryType.INCOME)
+                .findFirst().orElseThrow();
+        var cash = com.budgetplanner.transaction.entity.TransactionSource.CASH;
+        var card = com.budgetplanner.transaction.entity.TransactionSource.CARD;
+        transactions.create(owner, new TransactionRequest(money("10.01"), CategoryType.EXPENSE,
+                category.id(), "cash", TODAY, cash));
+        var second = transactions.create(owner, new TransactionRequest(money("2.34"), CategoryType.EXPENSE,
+                category.id(), "cash2", TODAY, cash));
+        transactions.create(owner, expense(category.id(), "50", TODAY));
+        transactions.create(owner, new TransactionRequest(money("100"), CategoryType.INCOME,
+                income.id(), null, TODAY, cash));
+        transactions.create(other, new TransactionRequest(money("1000"), CategoryType.EXPENSE,
+                categories.list(other, false).stream().filter(c -> c.standard() && c.type() == CategoryType.EXPENSE)
+                        .findFirst().orElseThrow().id(), null, TODAY, cash));
+        var page = transactions.list(owner, CategoryType.EXPENSE, category.id(), TODAY, TODAY, cash, PageRequest.of(0, 1));
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        var summary = transactions.summary(owner, CategoryType.EXPENSE, category.id(), TODAY, TODAY, cash);
+        assertThat(summary.expenses()).isEqualByComparingTo("12.35");
+        assertThat(summary.difference()).isEqualByComparingTo("-12.35");
+        assertThat(transactions.summary(owner, null, null, TODAY, TODAY, cash).income()).isEqualByComparingTo("100");
+        transactions.update(owner, second.id(), new TransactionRequest(money("3.34"), CategoryType.EXPENSE,
+                category.id(), "changed", TODAY, card));
+        assertThat(transactions.get(owner, second.id()).source()).isEqualTo(card);
+        assertThat(transactions.summary(owner, null, category.id(), TODAY, TODAY, cash).expenses())
+                .isEqualByComparingTo("10.01");
+        transactions.delete(owner, second.id());
+        assertThat(transactions.summary(owner, null, category.id(), TODAY, TODAY, card).expenses())
+                .isEqualByComparingTo("50");
+        assertThat(transactions.summary(owner, null, null, TODAY.plusYears(1), null, null).expenses())
+                .isEqualByComparingTo("0");
+        assertThatThrownBy(() -> transactions.summary(owner, null, null, TODAY, TODAY.minusDays(1), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        var request = new RecurringPaymentRequest("Cash rent", money("7"), category.id(), TODAY.getDayOfMonth(), true, cash);
+        var payment = recurring.create(owner, request);
+        assertThat(payment.source()).isEqualTo(cash);
+        var confirmation = recurring.confirm(owner, payment.id(), TODAY);
+        assertThat(transactions.get(owner, confirmation.transactionId()).source()).isEqualTo(cash);
+    }
+
+    @Test
+    void importRequiresReviewIsAtomicAndCanOnlyBeConfirmedOnce() throws Exception {
+        var category = categories.create(owner, new CategoryRequest("Food", CategoryType.EXPENSE));
+        byte[] file = statementPdf("DATE;DESCRIPTION;AMOUNT;TYPE;CATEGORY",
+                "27.11.2026;Store;80.00;EXPENSE;Food",
+                "invalid;Transfer;bad;UNKNOWN;Other");
+        var preview = statements.upload(owner, file);
+        assertThat(preview.rows()).hasSize(2);
+        assertThat(preview.rows().getFirst().categoryId()).isEqualTo(category.id());
+        assertThat(preview.rows().getFirst().errors()).isEmpty();
+        assertThat(preview.rows().get(1).errors()).isNotEmpty();
+        assertThat(statements.upload(owner, file).batchId()).isEqualTo(preview.batchId());
+        assertThat(statements.upload(other, file).batchId()).isNotEqualTo(preview.batchId());
+        assertThatThrownBy(() -> statements.preview(other, preview.batchId())).isInstanceOf(ResourceNotFoundException.class);
+        var first = new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(
+                preview.rows().getFirst().id(), expense(category.id(), "80", TODAY), false);
+        var invalid = new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(
+                preview.rows().get(1).id(), expense(-1L, "20", TODAY), false);
+        assertThatThrownBy(() -> statements.confirm(owner, preview.batchId(), confirmRows(first, invalid)))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(transactions.list(owner, null, null, null, null, PageRequest.of(0, 20))).isEmpty();
+        assertThat(statements.preview(owner, preview.batchId()).confirmedAt()).isNull();
+        limits.set(owner, category.id(), MONTH, money("100"));
+        var fixed = new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(
+                preview.rows().get(1).id(), expense(category.id(), "20", TODAY), false);
+        var confirmed = statements.confirm(owner, preview.batchId(), confirmRows(first, fixed));
+        assertThat(confirmed.confirmedAt()).isNotNull();
+        assertThat(confirmed.rows()).allMatch(row -> row.transactionId() != null && row.errors().isEmpty());
+        statements.confirm(owner, preview.batchId(), confirmRows(first, fixed));
+        assertThat(transactions.list(owner, null, null, null, null, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(2);
+        assertThat(limits.get(owner, category.id(), MONTH).spentAmount()).isEqualByComparingTo("100");
+        assertThat(dashboard.get(owner, TODAY, TODAY, DashboardGroupBy.DAY).limitWarnings()).hasSize(1);
+        assertThatThrownBy(() -> statements.confirm(other, preview.batchId(), confirmRows(first)))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void importFlagsDuplicatesAndRequiresExplicitApproval() throws Exception {
+        var category = categories.create(owner, new CategoryRequest("Food", CategoryType.EXPENSE));
+        var input = new TransactionRequest(money("12"), CategoryType.EXPENSE, category.id(), "Store", TODAY);
+        transactions.create(owner, input);
+        var preview = statements.upload(owner, statementPdf("DATE;DESCRIPTION;AMOUNT;TYPE;CATEGORY",
+                "27.11.2026;Store;12.00;EXPENSE;Food", "27.11.2026;Store;12;EXPENSE;Food"));
+        assertThat(preview.rows()).allMatch(com.budgetplanner.statement.dto.StatementRowResponse::possibleDuplicate);
+        var rowId = preview.rows().getFirst().id();
+        assertThatThrownBy(() -> statements.confirm(owner, preview.batchId(), confirmRows(
+                new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(rowId, input, false))))
+                .isInstanceOf(BusinessConflictException.class);
+        statements.confirm(owner, preview.batchId(), confirmRows(
+                new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(rowId, input, true)));
+        assertThat(transactions.summary(owner, null, category.id(), TODAY, TODAY, null).expenses()).isEqualByComparingTo("24");
+    }
+
+    @Test
+    void deletingAccountRemovesAllOwnedDataAndRevokesEveryToken() throws Exception {
+        var user = accountRepository.findById(owner).orElseThrow();
+        var token = auth.login(new LoginRequest(user.getEmail(), "password123")).accessToken();
+        var secondToken = auth.login(new LoginRequest(user.getEmail(), "password123")).accessToken();
+        var category = categories.create(owner, new CategoryRequest("Owned", CategoryType.EXPENSE));
+        var otherCategory = categories.create(other, new CategoryRequest("Other", CategoryType.EXPENSE));
+        var otherTransaction = transactions.create(other, expense(otherCategory.id(), "4", TODAY));
+        var goal = goals.create(owner, new SavingsGoalRequest("Delete me", money("100"), TODAY.plusMonths(1)));
+        goals.contribute(owner, goal.id(), UUID.randomUUID(), money("10"));
+        var payment = recurring.create(owner, new RecurringPaymentRequest("Rent", money("5"), category.id(), TODAY.getDayOfMonth(), true));
+        recurring.confirm(owner, payment.id(), TODAY);
+        limits.set(owner, category.id(), MONTH, money("100"));
+        var batch = statements.upload(owner, statementPdf("DATE;DESCRIPTION;AMOUNT;TYPE;CATEGORY",
+                "27.11.2026;Imported;6.00;EXPENSE;Owned"));
+        statements.confirm(owner, batch.batchId(), confirmRows(
+                new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(
+                        batch.rows().getFirst().id(), expense(category.id(), "6", TODAY), false)));
+
+        assertThatThrownBy(() -> accountService.delete(owner,
+                new com.budgetplanner.account.dto.DeleteAccountRequest(false, "password123")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> accountService.delete(owner,
+                new com.budgetplanner.account.dto.DeleteAccountRequest(true, "wrong")))
+                .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+        assertThat(statements.preview(owner, batch.batchId()).rows()).hasSize(1);
+
+        mvc.perform(delete("/api/v1/account").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content("{\"confirmed\":true,\"password\":\"password123\"}"))
+                .andExpect(status().isNoContent());
+        assertThat(accountRepository.existsById(owner)).isFalse();
+        for (String table : java.util.List.of("categories", "transactions", "monthly_limits",
+                "savings_goals", "recurring_payments", "statement_batches")) {
+            assertThat(jdbc.queryForObject("select count(*) from " + table + " where owner_id = ?", Long.class, owner)).isZero();
+        }
+        assertThat(jdbc.queryForObject("select count(*) from statement_rows where batch_id = ?", Long.class, batch.batchId())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from user_access_tokens where user_id = ?", Long.class, owner)).isZero();
+        assertThat(transactions.get(other, otherTransaction.id()).amount()).isEqualByComparingTo("4");
+        assertThat(categories.list(other, false)).filteredOn(CategoryResponse::standard).hasSize(10);
+        mvc.perform(get("/api/v1/goals").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/goals").header("Authorization", "Bearer " + secondToken)).andExpect(status().isUnauthorized());
+        assertThatThrownBy(() -> auth.login(new LoginRequest(user.getEmail(), "password123")))
+                .isInstanceOf(org.springframework.security.authentication.BadCredentialsException.class);
+    }
+
+
+    @Test
+    void statementAndSummaryHttpEndpointsValidateRequests() throws Exception {
+        var account = accountRepository.findById(owner).orElseThrow();
+        var token = auth.login(new LoginRequest(account.getEmail(), "password123")).accessToken();
+        var category = categories.create(owner, new CategoryRequest("HTTP import", CategoryType.EXPENSE));
+        var file = new org.springframework.mock.web.MockMultipartFile("file", "test.pdf", "application/pdf",
+                statementPdf("DATE;DESCRIPTION;AMOUNT;TYPE;CATEGORY",
+                        "27.11.2026;HTTP store;15.50;EXPENSE;HTTP import"));
+        var uploaded = mvc.perform(multipart("/api/v1/statements").file(file)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var batch = mapper.readTree(uploaded);
+        String batchId = batch.path("batchId").asText();
+        long rowId = batch.path("rows").get(0).path("id").asLong();
+        String corrected = """
+                {"rows":[{"rowId":%d,"transaction":{"amount":15.50,"type":"EXPENSE","categoryId":%d,
+                "description":"HTTP store","transactionDate":"2026-11-27","source":"CARD"},
+                "acceptPossibleDuplicate":false}]}
+                """.formatted(rowId, category.id());
+        mvc.perform(post("/api/v1/statements/" + batchId + "/confirm")
+                        .header("Authorization", "Bearer " + token).contentType("application/json").content(corrected))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows[0].transactionId").isNumber());
+        mvc.perform(get("/api/v1/transactions/summary").param("source", "CARD")
+                        .param("categoryId", category.id().toString())
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.expenses").value(15.50));
+        mvc.perform(get("/api/v1/transactions").param("source", "CASH")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(post("/api/v1/transactions").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"amount":1000000000,"type":"EXPENSE","categoryId":%d,
+                                "transactionDate":"2026-11-27","source":"CARD"}
+                                """.formatted(category.id())))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/statements/" + batchId + "/confirm")
+                        .header("Authorization", "Bearer " + token).contentType("application/json").content("{\"rows\":[]}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(multipart("/api/v1/statements").header("Authorization", "Bearer " + token))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete("/api/v1/account").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("{\"confirmed\":false,\"password\":\"password123\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(accountRepository.existsById(owner)).isTrue();
+    }
+
+    @Test
+    void parallelImportConfirmationsSaveTheBatchOnce() throws Exception {
+        var category = categories.create(owner, new CategoryRequest("Concurrent import", CategoryType.EXPENSE));
+        var preview = statements.upload(owner, statementPdf("DATE;DESCRIPTION;AMOUNT;TYPE;CATEGORY",
+                "27.11.2026;Concurrent store;12.50;EXPENSE;Concurrent import"));
+        var request = confirmRows(new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(
+                preview.rows().getFirst().id(), expense(category.id(), "12.50", TODAY), false));
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var ready = new java.util.concurrent.CountDownLatch(2);
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<com.budgetplanner.statement.dto.StatementPreviewResponse> confirm = () -> {
+                ready.countDown();
+                if (!start.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Import confirmation barrier timed out");
+                }
+                return statements.confirm(owner, preview.batchId(), request);
+            };
+            var first = executor.submit(confirm);
+            var second = executor.submit(confirm);
+            assertThat(ready.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            var firstResult = first.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            var secondResult = second.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(firstResult.rows().getFirst().transactionId())
+                    .isEqualTo(secondResult.rows().getFirst().transactionId());
+        }
+        assertThat(transactions.list(owner, null, null, null, null, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(1);
+    }
+
 }

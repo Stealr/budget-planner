@@ -21,6 +21,10 @@ public class Transaction {
 	@Column(name = "owner_id", updatable = false)
 	private Long ownerId;
 
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 10)
+	private TransactionSource source = TransactionSource.CARD;
+
 	@Column(nullable = false, precision = 19, scale = 2)
 	private BigDecimal amount;
 
