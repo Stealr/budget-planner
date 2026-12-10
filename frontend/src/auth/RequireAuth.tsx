@@ -1,8 +1,8 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
-import { useAppSelector } from '../store/hooks';
+import { useAuth } from './useAuth';
 
 export default function RequireAuth() {
-  const session = useAppSelector((state) => state.auth.session);
+  const { session } = useAuth();
   const location = useLocation();
   if (!session) {
     return (

@@ -11,24 +11,11 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Controller, useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { useGetCategoriesQuery } from '../categories/api';
-import { amountSchema, amountToNumber } from '../shared/format';
-import { apiErrorMessage, apiErrorStatus } from '../shared/apiError';
-import { api } from '../store/api';
-import { useAppDispatch } from '../store/hooks';
-import { useSetMonthlyLimitMutation } from './api';
+import { Controller } from 'react-hook-form';
+import { apiErrorMessage } from '../shared/apiError';
 import { formatMonth } from './format';
 import type { MonthlyLimit } from './types';
-
-const schema = z.object({
-  categoryId: z.string().regex(/^[1-9]\d*$/, 'Выберите категорию расходов'),
-  amount: amountSchema,
-});
-type Fields = z.input<typeof schema>;
-
+import { useMonthlyLimitForm } from './useMonthlyLimitForm';
 export default function MonthlyLimitDialog({
   month,
   limit,
@@ -42,43 +29,7 @@ export default function MonthlyLimitDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const categories = useGetCategoriesQuery(true);
-  const [save, saving] = useSetMonthlyLimitMutation();
-  const dispatch = useAppDispatch();
-  const {
-    control,
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<Fields>({
-    resolver: zodResolver(schema),
-    defaultValues: {
-      categoryId: limit ? String(limit.categoryId) : '',
-      amount: limit ? String(limit.limitAmount).replace('.', ',') : '',
-    },
-  });
-  const categoryId = useWatch({ control, name: 'categoryId' });
-  const available =
-    categories.currentData?.filter(
-      (category) => category.type === 'EXPENSE' && !category.archivedAt,
-    ) ?? [];
-  const selectedExists = available.some((category) => String(category.id) === categoryId);
-  const busy = saving.isLoading || isSubmitting;
-  async function submit(values: Fields) {
-    if (!selectedExists) return;
-    try {
-      await save({
-        month,
-        categoryId: Number(values.categoryId),
-        amount: amountToNumber(values.amount),
-      }).unwrap();
-      onSaved();
-    } catch (error) {
-      const status = apiErrorStatus(error);
-      if (status === 404 || status === 409)
-        dispatch(api.util.invalidateTags(['Categories', 'Limits']));
-    }
-  }
+  const form = useMonthlyLimitForm({ month, limit, onSaved });
   return (
     <Dialog
       open
@@ -86,48 +37,52 @@ export default function MonthlyLimitDialog({
       maxWidth="xs"
       aria-labelledby="limit-title"
       onClose={() => {
-        if (!busy) onClose();
+        if (!form.busy) onClose();
       }}
     >
-      <Box component="form" noValidate onSubmit={handleSubmit(submit)}>
+      <Box component="form" noValidate onSubmit={form.handleSubmit(form.submit)}>
         <DialogTitle id="limit-title">{limit ? 'Изменить лимит' : 'Задать лимит'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Typography>Месяц: {formatMonth(month)}</Typography>
-            {categories.isError && (
+            {form.categories.isError && (
               <Alert
                 severity="error"
-                action={<Button onClick={() => void categories.refetch()}>Повторить</Button>}
+                action={<Button onClick={() => void form.categories.refetch()}>Повторить</Button>}
               >
                 Не удалось загрузить категории.
               </Alert>
             )}
-            {categories.isSuccess && !available.length && (
+            {form.categories.isSuccess && !form.available.length && (
               <Alert severity="info">
                 Нет активных категорий расходов. Добавьте категорию в разделе «Категории».
               </Alert>
             )}
-            {saving.isError && (
+            {form.saving.isError && (
               <Alert severity="error">
-                {apiErrorMessage(saving.error, 'Не удалось сохранить лимит. Попробуйте снова.', {
-                  404: 'Категория больше недоступна. Обновите список категорий.',
-                })}
+                {apiErrorMessage(
+                  form.saving.error,
+                  'Не удалось сохранить лимит. Попробуйте снова.',
+                  {
+                    404: 'Категория больше недоступна. Обновите список категорий.',
+                  },
+                )}
               </Alert>
             )}
-            {limit && categories.isSuccess && !selectedExists && (
+            {limit && form.categories.isSuccess && !form.selectedExists && (
               <Alert severity="info">
                 Категория больше не доступна для настройки лимита. Существующий лимит можно
                 посмотреть и удалить.
               </Alert>
             )}
-            {!limit && limits.some((item) => String(item.categoryId) === categoryId) && (
+            {!limit && limits.some((item) => String(item.categoryId) === form.categoryId) && (
               <Alert severity="info">
                 Лимит для этой категории уже задан. Сохранение заменит его сумму.
               </Alert>
             )}
             <Controller
               name="categoryId"
-              control={control}
+              control={form.control}
               render={({ field: { ref, ...field } }) => (
                 <TextField
                   select
@@ -135,12 +90,14 @@ export default function MonthlyLimitDialog({
                   inputRef={ref}
                   id="limit-category"
                   label="Категория расходов"
-                  value={selectedExists ? field.value : ''}
-                  disabled={busy || !!limit || categories.isFetching || !available.length}
-                  error={!!errors.categoryId}
-                  helperText={errors.categoryId?.message}
+                  value={form.selectedExists ? field.value : ''}
+                  disabled={
+                    form.busy || !!limit || form.categories.isFetching || !form.available.length
+                  }
+                  error={!!form.errors.categoryId}
+                  helperText={form.errors.categoryId?.message}
                 >
-                  {available.map((category) => (
+                  {form.available.map((category) => (
                     <MenuItem
                       key={category.id}
                       value={String(category.id)}
@@ -156,24 +113,24 @@ export default function MonthlyLimitDialog({
               id="limit-amount"
               label="Лимит, ₽"
               autoFocus
-              disabled={busy}
-              {...register('amount')}
-              error={!!errors.amount}
-              helperText={errors.amount?.message}
+              disabled={form.busy}
+              {...form.register('amount')}
+              error={!!form.errors.amount}
+              helperText={form.errors.amount?.message}
               slotProps={{ htmlInput: { inputMode: 'decimal' } }}
             />
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={onClose} disabled={form.busy}>
             Отмена
           </Button>
           <Button
             type="submit"
             variant="contained"
-            disabled={busy || !selectedExists || categories.isFetching}
+            disabled={form.busy || !form.selectedExists || form.categories.isFetching}
           >
-            {busy ? 'Сохранение…' : 'Сохранить'}
+            {form.busy ? 'Сохранение…' : 'Сохранить'}
           </Button>
         </DialogActions>
       </Box>

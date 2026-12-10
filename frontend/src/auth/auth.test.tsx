@@ -1,19 +1,18 @@
+import { ThemeProvider } from '@mui/material';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Provider } from 'react-redux';
-import { createMemoryRouter, RouterProvider } from 'react-router';
-import { ThemeProvider } from '@mui/material';
 import { http, HttpResponse } from 'msw';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
-import { campusTheme } from '../theme';
-import { createAppStore, type AppStore } from '../store/store';
-import { api } from '../store/api';
+import AppProviders from '../AppProviders';
 import { server } from '../test/server';
+import { campusTheme } from '../theme';
 import { persistSession, sessionStorageKey, type Session } from './session';
 
 const apiUrl = 'http://localhost:3000/api/v1';
-const stores: AppStore[] = [];
+const clients: QueryClient[] = [];
 const session = (token = 'account-one'): Session => ({
   accessToken: token,
   tokenType: 'Bearer',
@@ -21,17 +20,19 @@ const session = (token = 'account-one'): Session => ({
 });
 
 function renderApp(path = '/login') {
-  const store = createAppStore();
-  stores.push(store);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } },
+  });
+  clients.push(queryClient);
   const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] });
   const rendered = render(
-    <Provider store={store}>
+    <AppProviders queryClient={queryClient}>
       <ThemeProvider theme={campusTheme}>
         <RouterProvider router={router} />
       </ThemeProvider>
-    </Provider>,
+    </AppProviders>,
   );
-  return { store, router, ...rendered };
+  return { queryClient, router, ...rendered };
 }
 
 async function enterCredentials(password = 'password123', email = 'student@example.com') {
@@ -45,10 +46,39 @@ async function enterCredentials(password = 'password123', email = 'student@examp
 
 afterEach(() => {
   cleanup();
-  for (const store of stores.splice(0)) store.dispatch(api.util.resetApiState());
+  for (const client of clients.splice(0)) client.clear();
 });
 
 describe('account forms and protected navigation', () => {
+  it('registers an account and opens login with its email', async () => {
+    server.use(
+      http.post(`${apiUrl}/auth/register`, async ({ request }) => {
+        expect(await request.json()).toEqual({
+          email: 'student@example.com',
+          password: 'password123',
+        });
+        return HttpResponse.json({ id: 1, email: 'student@example.com' }, { status: 201 });
+      }),
+    );
+    renderApp('/register');
+    const user = await enterCredentials();
+    await user.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
+    expect(await screen.findByRole('heading', { name: 'Вход' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue('student@example.com');
+    expect(screen.getByLabelText(/^Пароль/)).toHaveValue('');
+    expect(sessionStorage.getItem(sessionStorageKey)).toBeNull();
+  });
+
+  it('keeps invalid credentials in the form without expiring a session', async () => {
+    server.use(http.post(`${apiUrl}/auth/login`, () => new HttpResponse(null, { status: 401 })));
+    renderApp('/login');
+    const user = await enterCredentials();
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    expect(await screen.findByText('Неверный email или пароль')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Пароль/)).toHaveValue('password123');
+    expect(screen.queryByText('Сессия истекла. Войдите снова.')).not.toBeInTheDocument();
+  });
+
   it('requires login without fetching protected data and returns to the original address', async () => {
     const protectedRequest = vi.fn(() => HttpResponse.json([]));
     server.use(
@@ -62,7 +92,7 @@ describe('account forms and protected navigation', () => {
         return HttpResponse.json(session());
       }),
     );
-    const { router, store } = renderApp('/categories?includeArchived=true#list');
+    const { router, queryClient } = renderApp('/categories?includeArchived=true#list');
     expect(await screen.findByRole('heading', { name: 'Вход' })).toBeInTheDocument();
     expect(protectedRequest).not.toHaveBeenCalled();
     const user = await enterCredentials();
@@ -72,7 +102,12 @@ describe('account forms and protected navigation', () => {
       router.state.location.pathname + router.state.location.search + router.state.location.hash,
     ).toBe('/categories?includeArchived=true#list');
     await waitFor(() => expect(protectedRequest).toHaveBeenCalled());
-    expect(JSON.stringify(store.getState())).not.toContain('password123');
+    expect(
+      JSON.stringify([
+        queryClient.getQueryCache().getAll(),
+        queryClient.getMutationCache().getAll(),
+      ]),
+    ).not.toContain('password123');
     expect(sessionStorage.getItem(sessionStorageKey)).toContain('account-one');
   });
 });
@@ -94,11 +129,11 @@ describe('session lifecycle', () => {
   it('clears storage and protected cache on a 401', async () => {
     persistSession(session());
     server.use(http.get(`${apiUrl}/categories`, () => new HttpResponse(null, { status: 401 })));
-    const { store } = renderApp('/categories');
+    const { queryClient } = renderApp('/categories');
     expect(await screen.findByRole('heading', { name: 'Вход' })).toBeInTheDocument();
     expect(screen.getByText('Сессия истекла. Войдите снова.')).toBeInTheDocument();
     expect(sessionStorage.getItem(sessionStorageKey)).toBeNull();
-    expect(store.getState().api.queries).toEqual({});
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
 
   it('logs out through desktop navigation and clears cached data', async () => {
@@ -108,12 +143,12 @@ describe('session lifecycle', () => {
         HttpResponse.json([{ id: 1, name: 'Личная категория', type: 'EXPENSE' }]),
       ),
     );
-    const { store } = renderApp('/categories');
+    const { queryClient } = renderApp('/categories');
     expect(await screen.findByText('Личная категория')).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Выйти' }));
     expect(await screen.findByRole('heading', { name: 'Вход' })).toBeInTheDocument();
     expect(screen.queryByText('Личная категория')).not.toBeInTheDocument();
-    expect(store.getState().api.queries).toEqual({});
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
     expect(sessionStorage.getItem(sessionStorageKey)).toBeNull();
   });
 });

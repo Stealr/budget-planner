@@ -2,10 +2,10 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { renderWorkspace } from '../test/workspace';
 import { apiUrl, transactionFixture } from '../test/budgetApi';
 import { limitFixture, mockLimitsApi } from '../test/limitsApi';
 import { server } from '../test/server';
+import { renderWorkspace } from '../test/workspace';
 
 describe('monthly limits', () => {
   it('preserves the month in the URL and does not relabel old data during a pending month change', async () => {
@@ -73,7 +73,9 @@ describe('monthly limits', () => {
     await act(async () => {
       await router.navigate('/limits?month=2026-11');
     });
-    expect(await screen.findByRole('article', { name: 'Лимит Книги' })).toHaveTextContent('800,00');
+    await waitFor(() =>
+      expect(screen.getByRole('article', { name: 'Лимит Книги' })).toHaveTextContent('800,00'),
+    );
     await act(async () => {
       await router.navigate('/transactions');
     });
@@ -83,8 +85,10 @@ describe('monthly limits', () => {
     await act(async () => {
       await router.navigate('/limits?month=2026-11');
     });
-    expect(await screen.findByRole('article', { name: 'Лимит Книги' })).toHaveTextContent(
-      'Потрачено 0,00',
+    await waitFor(() =>
+      expect(screen.getByRole('article', { name: 'Лимит Книги' })).toHaveTextContent(
+        'Потрачено 0,00',
+      ),
     );
   });
 

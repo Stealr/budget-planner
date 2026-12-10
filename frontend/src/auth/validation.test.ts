@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { registrationSchema } from './validation';
 import { safeReturnTo } from './returnTo';
 import { readSession, sessionStorageKey } from './session';
+import { registrationSchema } from './validation';
 
 describe('registration validation', () => {
   it.each(['short', 'я'.repeat(37)])('rejects an invalid password (%#)', (password) => {

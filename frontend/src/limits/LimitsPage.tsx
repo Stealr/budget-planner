@@ -1,5 +1,3 @@
-import { useState } from 'react';
-import { useSearchParams } from 'react-router';
 import {
   Alert,
   Box,
@@ -13,42 +11,15 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useGetCategoriesQuery } from '../categories/api';
-import { formatMoney, today } from '../shared/format';
+import ConfirmActionDialog from '../components/ConfirmActionDialog';
 import { apiErrorMessage } from '../shared/apiError';
-import ConfirmActionDialog from '../shared/ConfirmActionDialog';
-import { useDeleteMonthlyLimitMutation, useGetMonthlyLimitsQuery } from './api';
-import { formatMonth, formatPercent, limitProgress, monthSchema } from './format';
+import { formatMoney } from '../shared/format';
+import { formatMonth, formatPercent, limitProgress } from './format';
 import MonthlyLimitDialog from './MonthlyLimitDialog';
-import type { MonthlyLimit } from './types';
-
-type Editor = { month: string; limit: MonthlyLimit | null; limits: MonthlyLimit[] };
-
+import { useLimitsPage } from './useLimitsPage';
 export default function LimitsPage() {
-  const [params, setParams] = useSearchParams();
-  const month = params.get('month') ?? today().slice(0, 7);
-  const validMonth = monthSchema.safeParse(month).success;
-  const limits = useGetMonthlyLimitsQuery(month, { skip: !validMonth });
-  const categories = useGetCategoriesQuery(true);
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const [deleting, setDeleting] = useState<MonthlyLimit | null>(null);
-  const [remove, removal] = useDeleteMonthlyLimitMutation();
-  const [notice, setNotice] = useState('');
-  function openEditor(limit: MonthlyLimit | null) {
-    setEditor({ month, limit, limits: limits.currentData ?? [] });
-  }
-  async function confirmDelete() {
-    if (!deleting || removal.isLoading) return;
-    try {
-      await remove({ categoryId: deleting.categoryId, month: deleting.month }).unwrap();
-      setNotice(
-        `Лимит удалён: ${deleting.categoryName}, ${formatMonth(deleting.month)}. Операции сохранены.`,
-      );
-      setDeleting(null);
-    } catch {
-      // Keep the confirmation and show the API error.
-    }
-  }
+  const page = useLimitsPage();
+  const { editor } = page;
   return (
     <Stack spacing={3} sx={{ maxWidth: 960, mx: 'auto' }}>
       <Stack
@@ -61,8 +32,8 @@ export default function LimitsPage() {
         </Typography>
         <Button
           variant="contained"
-          disabled={!validMonth || limits.isFetching || limits.isError}
-          onClick={() => openEditor(null)}
+          disabled={!page.validMonth || page.limits.isFetching || page.limits.isError}
+          onClick={() => page.openEditor(null)}
         >
           Задать лимит
         </Button>
@@ -71,60 +42,62 @@ export default function LimitsPage() {
         id="limits-month"
         label="Месяц"
         type="month"
-        value={validMonth ? month : ''}
-        error={!validMonth}
-        helperText={!validMonth ? 'Укажите корректный месяц, год от 0001 до 9999' : undefined}
+        value={page.validMonth ? page.month : ''}
+        error={!page.validMonth}
+        helperText={!page.validMonth ? 'Укажите корректный месяц, год от 0001 до 9999' : undefined}
         slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: '0001-01', max: '9999-12' } }}
         onChange={(event) => {
-          const next = new URLSearchParams(params);
+          const next = new URLSearchParams(page.params);
           next.set('month', event.target.value);
-          setParams(next);
+          page.setParams(next);
         }}
         sx={{ maxWidth: { sm: 280 } }}
       />
-      {notice && (
+      {page.notice && (
         <Alert
           severity="success"
           closeText="Закрыть"
           sx={{ overflowWrap: 'anywhere' }}
-          onClose={() => setNotice('')}
+          onClose={() => page.setNotice('')}
         >
-          {notice}
+          {page.notice}
         </Alert>
       )}
-      {!validMonth && (
+      {!page.validMonth && (
         <Alert severity="error">
           В адресе указан некорректный месяц. Выберите месяц для просмотра лимитов.
         </Alert>
       )}
-      {validMonth && limits.isFetching && (
+      {page.validMonth && page.limits.isFetching && (
         <CircularProgress size={24} aria-label="Загрузка лимитов" />
       )}
-      {validMonth && limits.isError && (
+      {page.validMonth && page.limits.isError && (
         <Alert
           severity="error"
-          action={<Button onClick={() => void limits.refetch()}>Повторить</Button>}
+          action={<Button onClick={() => void page.limits.refetch()}>Повторить</Button>}
         >
-          {apiErrorMessage(limits.error, 'Не удалось загрузить лимиты.')}
+          {apiErrorMessage(page.limits.error, 'Не удалось загрузить лимиты.')}
         </Alert>
       )}
-      {categories.isError && (
+      {page.categories.isError && (
         <Alert
           severity="error"
-          action={<Button onClick={() => void categories.refetch()}>Повторить категории</Button>}
+          action={
+            <Button onClick={() => void page.categories.refetch()}>Повторить категории</Button>
+          }
         >
           Не удалось загрузить категории. Лимиты доступны для просмотра и удаления.
         </Alert>
       )}
-      {validMonth && limits.currentData && (
-        <Stack spacing={2} aria-busy={limits.isFetching}>
-          {!limits.currentData.length && (
+      {page.validMonth && page.limits.data && (
+        <Stack spacing={2} aria-busy={page.limits.isFetching}>
+          {!page.limits.data.length && (
             <Card>
               <CardContent>На выбранный месяц лимиты пока не заданы.</CardContent>
             </Card>
           )}
-          {limits.currentData.map((limit) => {
-            const category = categories.currentData?.find((item) => item.id === limit.categoryId);
+          {page.limits.data.map((limit) => {
+            const category = page.categories.data?.find((item) => item.id === limit.categoryId);
             const progress = limitProgress(limit);
             const color =
               progress.level === 'EXCEEDED'
@@ -185,9 +158,11 @@ export default function LimitsPage() {
                         <Button
                           variant="outlined"
                           disabled={
-                            limits.isFetching || categories.isFetching || categories.isError
+                            page.limits.isFetching ||
+                            page.categories.isFetching ||
+                            page.categories.isError
                           }
-                          onClick={() => openEditor(limit)}
+                          onClick={() => page.openEditor(limit)}
                           aria-label={`Изменить лимит ${limit.categoryName}`}
                         >
                           Изменить
@@ -195,11 +170,11 @@ export default function LimitsPage() {
                       )}
                       <Button
                         color="error"
-                        disabled={limits.isFetching}
+                        disabled={page.limits.isFetching}
                         aria-label={`Удалить лимит ${limit.categoryName}`}
                         onClick={() => {
-                          removal.reset();
-                          setDeleting(limit);
+                          page.removal.reset();
+                          page.setDeleting(limit);
                         }}
                       >
                         Удалить
@@ -215,27 +190,27 @@ export default function LimitsPage() {
       {editor && (
         <MonthlyLimitDialog
           {...editor}
-          onClose={() => setEditor(null)}
+          onClose={() => page.setEditor(null)}
           onSaved={() => {
-            setNotice(`Лимит сохранён за ${formatMonth(editor.month)}.`);
-            setEditor(null);
+            page.setNotice(`Лимит сохранён за ${formatMonth(editor.month)}.`);
+            page.setEditor(null);
           }}
         />
       )}
-      {deleting && (
+      {page.deleting && (
         <ConfirmActionDialog
           title="Удалить лимит?"
           label="Удалить"
           destructive
-          busy={removal.isLoading}
-          description={`«${deleting.categoryName}», ${formatMonth(deleting.month)}, ${formatMoney(deleting.limitAmount)}. Операции и история расходов сохранятся.`}
+          busy={page.removal.isPending}
+          description={`«${page.deleting.categoryName}», ${formatMonth(page.deleting.month)}, ${formatMoney(page.deleting.limitAmount)}. Операции и история расходов сохранятся.`}
           error={
-            removal.isError
-              ? apiErrorMessage(removal.error, 'Не удалось удалить лимит. Попробуйте снова.')
+            page.removal.isError
+              ? apiErrorMessage(page.removal.error, 'Не удалось удалить лимит. Попробуйте снова.')
               : undefined
           }
-          onClose={() => setDeleting(null)}
-          onConfirm={() => void confirmDelete()}
+          onClose={() => page.setDeleting(null)}
+          onConfirm={() => void page.confirmDelete()}
         />
       )}
     </Stack>

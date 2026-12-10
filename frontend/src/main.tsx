@@ -1,12 +1,11 @@
+import '@fontsource-variable/manrope';
+import { CssBaseline, ThemeProvider } from '@mui/material';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
-import { Provider } from 'react-redux';
-import { CssBaseline, ThemeProvider } from '@mui/material';
-import '@fontsource-variable/manrope';
 import App from './App';
+import AppProviders from './AppProviders';
 import { campusTheme } from './theme';
-import { store } from './store/store';
 
 const root = document.getElementById('root');
 
@@ -16,13 +15,13 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <Provider store={store}>
+    <AppProviders>
       <ThemeProvider theme={campusTheme}>
         <CssBaseline />
         <BrowserRouter>
           <App />
         </BrowserRouter>
       </ThemeProvider>
-    </Provider>
+    </AppProviders>
   </StrictMode>,
 );

@@ -1,6 +1,6 @@
+import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
 import { lazy, Suspense } from 'react';
 import { Link, Route, Routes } from 'react-router';
-import { Box, Button, Card, CardContent, Stack, Typography } from '@mui/material';
 import AccountPage from './auth/AccountPage';
 import RequireAuth from './auth/RequireAuth';
 import SessionLifecycle from './auth/SessionLifecycle';

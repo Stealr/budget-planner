@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
   Alert,
   Button,
@@ -16,53 +17,14 @@ import {
   Switch,
   Typography,
 } from '@mui/material';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import ConfirmActionDialog from '../components/ConfirmActionDialog';
 import { apiErrorMessage, apiErrorStatus } from '../shared/apiError';
 import { categoryTypeLabels } from '../shared/format';
-import ConfirmActionDialog from '../shared/ConfirmActionDialog';
-import {
-  useArchiveCategoryMutation,
-  useDeleteCategoryMutation,
-  useGetCategoriesQuery,
-  type Category,
-} from './api';
 import CategoryDialog from './CategoryDialog';
-
-type Confirmation = { category: Category; action: 'archive' | 'delete' };
-
+import { useCategoriesPage } from './useCategoriesPage';
 export default function CategoriesPage() {
-  const [params, setParams] = useSearchParams();
-  const includeArchived = params.get('includeArchived') === 'true';
-  const categories = useGetCategoriesQuery(includeArchived);
-  const [editor, setEditor] = useState<{ category: Category | null } | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [archive, archiving] = useArchiveCategoryMutation();
-  const [remove, removal] = useDeleteCategoryMutation();
-  const [notice, setNotice] = useState('');
-  const mutation = confirmation?.action === 'archive' ? archiving : removal;
-
-  function ask(next: Confirmation) {
-    archiving.reset();
-    removal.reset();
-    setConfirmation(next);
-  }
-  async function confirmAction() {
-    if (!confirmation || mutation.isLoading) return;
-    try {
-      if (confirmation.action === 'archive') await archive(confirmation.category.id).unwrap();
-      else await remove(confirmation.category.id).unwrap();
-      setNotice(
-        confirmation.action === 'archive'
-          ? 'Категория архивирована. История операций сохранена.'
-          : 'Категория удалена.',
-      );
-      setConfirmation(null);
-    } catch {
-      // A conflict remains in the dialog and can lead to archive instead of deletion.
-    }
-  }
+  const page = useCategoriesPage();
+  const { editor, confirmation } = page;
   return (
     <Stack spacing={3} sx={{ maxWidth: 960, mx: 'auto' }}>
       <Stack
@@ -73,43 +35,43 @@ export default function CategoriesPage() {
         <Typography component="h1" variant="h1">
           Категории
         </Typography>
-        <Button variant="contained" onClick={() => setEditor({ category: null })}>
+        <Button variant="contained" onClick={() => page.setEditor({ category: null })}>
           Создать категорию
         </Button>
       </Stack>
-      {notice && (
-        <Alert severity="success" closeText="Закрыть" onClose={() => setNotice('')}>
-          {notice}
+      {page.notice && (
+        <Alert severity="success" closeText="Закрыть" onClose={() => page.setNotice('')}>
+          {page.notice}
         </Alert>
       )}
       <FormControlLabel
         label="Показывать архивные"
         control={
           <Switch
-            checked={includeArchived}
+            checked={page.includeArchived}
             onChange={(_, checked) => {
-              const next = new URLSearchParams(params);
+              const next = new URLSearchParams(page.params);
               if (checked) next.set('includeArchived', 'true');
               else next.delete('includeArchived');
-              setParams(next);
+              page.setParams(next);
             }}
           />
         }
       />
-      {categories.isFetching && <CircularProgress size={24} aria-label="Загрузка категорий" />}
-      {categories.isError && (
+      {page.categories.isFetching && <CircularProgress size={24} aria-label="Загрузка категорий" />}
+      {page.categories.isError && (
         <Alert
           severity="error"
-          action={<Button onClick={() => void categories.refetch()}>Повторить</Button>}
+          action={<Button onClick={() => void page.categories.refetch()}>Повторить</Button>}
         >
-          {apiErrorMessage(categories.error, 'Не удалось загрузить категории.')}
+          {apiErrorMessage(page.categories.error, 'Не удалось загрузить категории.')}
         </Alert>
       )}
-      {categories.currentData && (
-        <Card aria-busy={categories.isFetching}>
-          {categories.currentData.length ? (
+      {page.categories.data && (
+        <Card aria-busy={page.categories.isFetching}>
+          {page.categories.data.length ? (
             <List aria-label="Категории операций">
-              {categories.currentData.map((category) => (
+              {page.categories.data.map((category) => (
                 <ListItem key={category.id} sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
                   <ListItemText
                     primary={category.name}
@@ -127,21 +89,21 @@ export default function CategoriesPage() {
                       <>
                         <IconButton
                           aria-label={`Изменить категорию ${category.name}`}
-                          onClick={() => setEditor({ category })}
+                          onClick={() => page.setEditor({ category })}
                         >
                           <EditOutlinedIcon />
                         </IconButton>
                         {!category.archivedAt && (
                           <IconButton
                             aria-label={`Архивировать категорию ${category.name}`}
-                            onClick={() => ask({ category, action: 'archive' })}
+                            onClick={() => page.ask({ category, action: 'archive' })}
                           >
                             <ArchiveOutlinedIcon />
                           </IconButton>
                         )}
                         <IconButton
                           aria-label={`Удалить категорию ${category.name}`}
-                          onClick={() => ask({ category, action: 'delete' })}
+                          onClick={() => page.ask({ category, action: 'delete' })}
                         >
                           <DeleteOutlineIcon />
                         </IconButton>
@@ -159,10 +121,10 @@ export default function CategoriesPage() {
       {editor && (
         <CategoryDialog
           category={editor.category}
-          onClose={() => setEditor(null)}
+          onClose={() => page.setEditor(null)}
           onSaved={() => {
-            setNotice(editor.category ? 'Категория сохранена.' : 'Категория создана.');
-            setEditor(null);
+            page.setNotice(editor.category ? 'Категория сохранена.' : 'Категория создана.');
+            page.setEditor(null);
           }}
         />
       )}
@@ -178,21 +140,24 @@ export default function CategoriesPage() {
           }
           label={confirmation.action === 'archive' ? 'Архивировать' : 'Удалить'}
           destructive={confirmation.action === 'delete'}
-          busy={mutation.isLoading}
+          busy={page.mutation.isPending}
           error={
-            mutation.isError
-              ? apiErrorMessage(mutation.error, 'Не удалось изменить категорию. Попробуйте снова.')
+            page.mutation.isError
+              ? apiErrorMessage(
+                  page.mutation.error,
+                  'Не удалось изменить категорию. Попробуйте снова.',
+                )
               : undefined
           }
-          onClose={() => setConfirmation(null)}
-          onConfirm={() => void confirmAction()}
+          onClose={() => page.setConfirmation(null)}
+          onConfirm={() => void page.confirmAction()}
         >
           {confirmation.action === 'delete' &&
-            apiErrorStatus(removal.error) === 409 &&
+            apiErrorStatus(page.removal.error) === 409 &&
             !confirmation.category.archivedAt && (
               <Button
                 sx={{ mt: 1 }}
-                onClick={() => ask({ category: confirmation.category, action: 'archive' })}
+                onClick={() => page.ask({ category: confirmation.category, action: 'archive' })}
               >
                 Архивировать вместо удаления
               </Button>

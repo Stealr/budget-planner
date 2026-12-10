@@ -1,10 +1,8 @@
 import { useEffect } from 'react';
-import { useAppDispatch, useAppSelector } from '../store/hooks';
-import { sessionEnded } from './authSlice';
+import { useAuth } from './useAuth';
 
 export default function SessionLifecycle() {
-  const session = useAppSelector((state) => state.auth.session);
-  const dispatch = useAppDispatch();
+  const { session, endSession } = useAuth();
 
   useEffect(() => {
     if (!session) return;
@@ -12,7 +10,7 @@ export default function SessionLifecycle() {
     const checkExpiry = () => {
       clearTimeout(timer);
       const remaining = Date.parse(session.expiresAt) - Date.now();
-      if (remaining <= 0) dispatch(sessionEnded('expired'));
+      if (remaining <= 0) endSession('expired');
       else timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
     };
     checkExpiry();
@@ -23,7 +21,7 @@ export default function SessionLifecycle() {
       window.removeEventListener('focus', checkExpiry);
       document.removeEventListener('visibilitychange', checkExpiry);
     };
-  }, [session, dispatch]);
+  }, [session, endSession]);
 
   return null;
 }

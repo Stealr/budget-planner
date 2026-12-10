@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import type { MonthlyLimit } from '../limits/types';
-import type { Transaction } from '../transactions/api';
+import { Transaction } from '../transactions/types';
+
 import { apiUrl, mockBudgetApi } from './budgetApi';
 import { server } from './server';
 

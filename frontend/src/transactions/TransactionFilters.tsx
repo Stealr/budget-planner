@@ -1,7 +1,8 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Card, CardContent, MenuItem, Stack, TextField } from '@mui/material';
 import { Controller, useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import type { Category } from '../categories/api';
+import { Category } from '../categories/types';
+
 import { categoryTypeLabels } from '../shared/format';
 import { emptyFilters, filtersSchema, type FilterFields, type readFilters } from './filters';
 

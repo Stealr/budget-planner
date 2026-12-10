@@ -1,11 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import axe from 'axe-core';
-import { renderWorkspace } from '../test/workspace';
 import { apiUrl, mockBudgetApi } from '../test/budgetApi';
 import { server } from '../test/server';
+import { renderWorkspace } from '../test/workspace';
 
 describe('category management', () => {
   it('refreshes transaction names after a category is renamed', async () => {

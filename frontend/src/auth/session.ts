@@ -31,7 +31,8 @@ export function readSession(): Session | null {
     const stored: unknown = JSON.parse(sessionStorage.getItem(sessionStorageKey) ?? 'null');
     if (isSession(stored) && !isExpired(stored)) return stored;
   } catch {
-    // Storage may be unavailable or contain malformed data. Start without a session.
+    persistSession(null);
+    return null;
   }
   persistSession(null);
   return null;
@@ -42,6 +43,6 @@ export function persistSession(session: Session | null) {
     if (session) sessionStorage.setItem(sessionStorageKey, JSON.stringify(session));
     else sessionStorage.removeItem(sessionStorageKey);
   } catch {
-    // With storage disabled, the session lasts until the page is reloaded.
+    return;
   }
 }

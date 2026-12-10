@@ -2,9 +2,9 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { renderWorkspace } from '../test/workspace';
 import { apiUrl, mockBudgetApi, transactionFixture } from '../test/budgetApi';
 import { server } from '../test/server';
+import { renderWorkspace } from '../test/workspace';
 
 async function createExpense() {
   const user = userEvent.setup();

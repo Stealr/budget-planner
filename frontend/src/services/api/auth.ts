@@ -1,4 +1,4 @@
-import { isExpired, isSession, type Session } from './session';
+import { isExpired, isSession, type Session } from '../../auth/session';
 
 type Credentials = { email: string; password: string };
 type RegisteredAccount = { id: number; email: string };
@@ -9,7 +9,6 @@ export class AuthError extends Error {
   }
 }
 
-// Credentials stay in the form and fetch call, outside Redux actions and RTK Query caches.
 async function request(path: 'login' | 'register', credentials: Credentials, signal: AbortSignal) {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
   let response: Response;

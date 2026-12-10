@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TransactionQuery } from './api';
+import { TransactionQuery } from './types';
 
 const optionalDate = z.union([z.literal(''), z.iso.date({ error: 'Введите корректную дату' })]);
 export const filtersSchema = z

@@ -13,7 +13,6 @@ export const amountSchema = z
   .regex(/^\d{1,9}(?:[,.]\d{1,2})?$/, 'Введите сумму до 999 999 999,99 ₽ с точностью до копейки')
   .refine((value) => Number(value.replace(',', '.')) > 0, 'Введите сумму больше нуля');
 
-// The input range keeps the intermediate integer kopecks within Number.MAX_SAFE_INTEGER.
 export function amountToNumber(value: string) {
   const [whole, fraction = ''] = value.replace(',', '.').split('.');
   return (Number(whole) * 100 + Number(fraction.padEnd(2, '0'))) / 100;

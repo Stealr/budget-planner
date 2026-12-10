@@ -1,6 +1,8 @@
 import { http, HttpResponse } from 'msw';
-import type { Category, CategoryInput } from '../categories/api';
-import type { Transaction, TransactionInput } from '../transactions/api';
+import { Category, CategoryInput } from '../categories/types';
+
+import { Transaction, TransactionInput } from '../transactions/types';
+
 import { server } from './server';
 
 export const apiUrl = 'http://localhost:3000/api/v1';

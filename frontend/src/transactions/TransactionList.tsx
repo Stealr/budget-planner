@@ -1,3 +1,5 @@
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import {
   Box,
   Card,
@@ -14,10 +16,8 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import { categoryTypeLabels, formatDate, formatMoney } from '../shared/format';
-import type { Transaction } from './api';
+import { Transaction } from './types';
 
 export default function TransactionList({
   transactions,

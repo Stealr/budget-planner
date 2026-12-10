@@ -1,4 +1,3 @@
-import { Link, NavLink, Outlet } from 'react-router';
 import MenuIcon from '@mui/icons-material/Menu';
 import {
   AppBar,
@@ -13,9 +12,9 @@ import {
   Toolbar,
   Typography,
 } from '@mui/material';
-import { useAppDispatch, useAppSelector } from './store/hooks';
-import { closeMobileMenu, openMobileMenu } from './store/navigationSlice';
-import { sessionEnded } from './auth/authSlice';
+import { Link, NavLink, Outlet } from 'react-router';
+import { useAuth } from './auth/useAuth';
+import { useNavigation } from './navigation/useNavigation';
 
 const sections = [
   { path: '/', label: 'Дашборд' },
@@ -57,9 +56,8 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export default function WorkspaceLayout() {
-  const menuOpen = useAppSelector((state) => state.navigation.mobileMenuOpen);
-  const dispatch = useAppDispatch();
-  const closeMenu = () => dispatch(closeMobileMenu());
+  const { menuOpen, openMenu, closeMenu } = useNavigation();
+  const { endSession } = useAuth();
 
   return (
     <Stack sx={{ minHeight: '100dvh' }}>
@@ -79,7 +77,7 @@ export default function WorkspaceLayout() {
             СтудБюджет
           </Typography>
           <Button
-            onClick={() => dispatch(sessionEnded('logout'))}
+            onClick={() => endSession('logout')}
             sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
           >
             Выйти
@@ -87,7 +85,7 @@ export default function WorkspaceLayout() {
           <IconButton
             aria-label="Открыть меню"
             aria-expanded={menuOpen}
-            onClick={() => dispatch(openMobileMenu())}
+            onClick={openMenu}
             sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
           >
             <MenuIcon />
@@ -101,7 +99,7 @@ export default function WorkspaceLayout() {
         slotProps={{ paper: { sx: { width: navigationWidth } } }}
       >
         <Navigation onNavigate={closeMenu} />
-        <Button onClick={() => dispatch(sessionEnded('logout'))} sx={{ mx: 2 }}>
+        <Button onClick={() => endSession('logout')} sx={{ mx: 2 }}>
           Выйти
         </Button>
       </Drawer>
