@@ -1,6 +1,7 @@
 package com.budgetplanner.recurring.dto;
 
 import java.math.BigDecimal;
+import com.budgetplanner.transaction.entity.TransactionSource;
 import java.time.LocalDate;
 
 public record PaymentReminderResponse(
@@ -9,5 +10,6 @@ public record PaymentReminderResponse(
         BigDecimal amount,
         Long categoryId,
         String categoryName,
-        LocalDate dueDate
+        LocalDate dueDate,
+        TransactionSource source
 ) {}

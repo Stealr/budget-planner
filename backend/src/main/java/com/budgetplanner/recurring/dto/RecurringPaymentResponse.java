@@ -1,6 +1,7 @@
 package com.budgetplanner.recurring.dto;
 
 import java.math.BigDecimal;
+import com.budgetplanner.transaction.entity.TransactionSource;
 
 public record RecurringPaymentResponse(
         Long id,
@@ -9,5 +10,6 @@ public record RecurringPaymentResponse(
         Long categoryId,
         String categoryName,
         int dayOfMonth,
-        boolean remindersEnabled
+        boolean remindersEnabled,
+        TransactionSource source
 ) {}

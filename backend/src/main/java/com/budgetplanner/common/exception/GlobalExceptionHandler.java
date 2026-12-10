@@ -34,7 +34,8 @@ public class GlobalExceptionHandler {
 	}
 
 	@ExceptionHandler({MethodArgumentNotValidException.class, MethodArgumentTypeMismatchException.class,
-			HttpMessageNotReadableException.class, MissingServletRequestParameterException.class})
+			HttpMessageNotReadableException.class, MissingServletRequestParameterException.class,
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class})
 	public ResponseEntity<ErrorResponse> invalid(Exception exception, HttpServletRequest request) {
 		String message = "Invalid request";
 
@@ -49,6 +50,10 @@ public class GlobalExceptionHandler {
 		return error(HttpStatus.BAD_REQUEST, message ,request);
 	}
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> uploadTooLarge(Exception exception, HttpServletRequest request) {
+        return error(HttpStatus.PAYLOAD_TOO_LARGE, "PDF exceeds upload size limit", request);
+    }
 	@ExceptionHandler(IllegalArgumentException.class)
 	public ResponseEntity<ErrorResponse> illegal(IllegalArgumentException exception, HttpServletRequest request) {
 		return error(HttpStatus.BAD_REQUEST, exception.getMessage(), request);

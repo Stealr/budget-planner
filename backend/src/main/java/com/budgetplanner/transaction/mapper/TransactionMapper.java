@@ -22,12 +22,14 @@ public class TransactionMapper {
 				transaction.getTransactionDate(),
 				transaction.getCreatedAt(),
 				transaction.getCategory().getName(),
-				limitWarning
+				limitWarning,
+				transaction.getSource()
 		);
 	}
 
 	public void update(Transaction transaction, TransactionRequest request, Category category) {
 		transaction.setAmount(request.amount());
+		transaction.setSource(request.source());
 		transaction.setType(request.type());
 		transaction.setCategory(category);
 		transaction.setDescription(request.description());

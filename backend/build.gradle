@@ -17,6 +17,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.liquibase:liquibase-core'
+    implementation 'org.apache.pdfbox:pdfbox:3.0.6'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.13'
     runtimeOnly 'org.postgresql:postgresql'
     compileOnly 'org.projectlombok:lombok'
