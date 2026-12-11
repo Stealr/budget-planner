@@ -1,38 +1,47 @@
-import { cleanup, render } from '@testing-library/react';
-import { Provider } from 'react-redux';
-import { createMemoryRouter, RouterProvider } from 'react-router';
 import { ThemeProvider } from '@mui/material';
+import { QueryClient } from '@tanstack/react-query';
+import { cleanup, render } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach } from 'vitest';
-import App from '../App';
-import { persistSession } from '../auth/session';
-import { campusTheme } from '../theme';
-import { createAppStore, type AppStore } from '../store/store';
-import { api } from '../store/api';
 
-const stores: AppStore[] = [];
+import App from '../app/App';
+import AppProviders from '../app/Providers';
+import { campusTheme } from '../app/theme';
+import { persistSession } from '../services/sessionStore';
+
+const clients: QueryClient[] = [];
 afterEach(() => {
-  cleanup();
-  for (const store of stores.splice(0)) store.dispatch(api.util.resetApiState());
+    cleanup();
+
+    for (const client of clients.splice(0)) client.clear();
 });
 
 export function renderWorkspace(path: string) {
-  persistSession({
-    accessToken: 'workspace-test',
-    tokenType: 'Bearer',
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  });
-  const store = createAppStore();
-  stores.push(store);
-  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] });
-  return {
-    store,
-    router,
-    ...render(
-      <Provider store={store}>
-        <ThemeProvider theme={campusTheme}>
-          <RouterProvider router={router} />
-        </ThemeProvider>
-      </Provider>,
-    ),
-  };
+    persistSession({
+        accessToken: 'workspace-test',
+        tokenType: 'Bearer',
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const queryClient = new QueryClient({
+        defaultOptions: {
+            queries: { retry: false, gcTime: Infinity },
+            mutations: { retry: false },
+        },
+    });
+    clients.push(queryClient);
+    const router = createMemoryRouter([{ path: '*', element: <App /> }], {
+        initialEntries: [path],
+    });
+
+    return {
+        queryClient,
+        router,
+        ...render(
+            <AppProviders queryClient={queryClient}>
+                <ThemeProvider theme={campusTheme}>
+                    <RouterProvider router={router} />
+                </ThemeProvider>
+            </AppProviders>,
+        ),
+    };
 }
