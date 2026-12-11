@@ -1,4 +1,13 @@
 {
   "singleQuote": true,
-  "printWidth": 100
+  "printWidth": 100,
+  "overrides": [
+    {
+      "files": "frontend/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+      "options": {
+        "tabWidth": 4,
+        "useTabs": false
+      }
+    }
+  ]
 }

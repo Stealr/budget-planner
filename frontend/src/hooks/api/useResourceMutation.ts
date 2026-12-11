@@ -1,31 +1,34 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '../../auth/useAuth';
-import type { ApiRequest } from '../../services/api/http';
-import { apiErrorStatus } from '../../shared/apiError';
 
-export type Resource = 'Categories' | 'Transactions' | 'Dashboard' | 'Limits';
+import { apiErrorStatus } from '../../utils/apiError';
+
+export type Resource =
+    'Categories' | 'Transactions' | 'Dashboard' | 'Limits' | 'Goals' | 'Payments' | 'Reminders';
 
 export function useInvalidateResources() {
-  const client = useQueryClient();
-  return (resources: readonly Resource[]) =>
-    Promise.all(resources.map((resource) => client.invalidateQueries({ queryKey: [resource] })));
+    const client = useQueryClient();
+
+    return (resources: readonly Resource[]) =>
+        Promise.all(
+            resources.map((resource) => client.invalidateQueries({ queryKey: [resource] })),
+        );
 }
 
 export function useResourceMutation<Result, Input>(
-  perform: (request: ApiRequest, variables: Input) => Promise<Result>,
-  resources: readonly Resource[],
-  options: { refreshOnNotFound?: boolean } = {},
+    perform: (variables: Input) => Promise<Result>,
+    resources: readonly Resource[],
+    options: { refreshOnNotFound?: boolean } = {},
 ) {
-  const { request } = useAuth();
-  const invalidate = useInvalidateResources();
-  return useMutation({
-    mutationFn: (variables: Input) => perform(request, variables),
-    onSuccess: () => {
-      void invalidate(resources);
-    },
-    onError: (error) => {
-      if (options.refreshOnNotFound !== false && apiErrorStatus(error) === 404)
-        void invalidate(resources);
-    },
-  });
+    const invalidate = useInvalidateResources();
+
+    return useMutation({
+        mutationFn: (variables: Input) => perform(variables),
+        onSuccess: () => {
+            void invalidate(resources);
+        },
+        onError: (error) => {
+            if (options.refreshOnNotFound !== false && apiErrorStatus(error) === 404)
+                void invalidate(resources);
+        },
+    });
 }
