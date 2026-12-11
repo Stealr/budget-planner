@@ -144,15 +144,27 @@ public class StatementImportService {
                 || description.toLowerCase(Locale.ROOT).contains("transfer")) {
             return null;
         }
-        String category = bankCategory;
         String lower = description.toLowerCase(Locale.ROOT);
+        String category = bankCategory;
         if (category == null && (lower.contains("пятёрочка") || lower.contains("пятерочка") || lower.contains("pyaterochka"))) {
             category = "Еда";
         }
-        String proposed = category;
-        var matches = visible.stream().filter(c -> c.getType() == type && c.getName().equalsIgnoreCase(proposed))
-                .toList();
-        return matches.size() == 1 ? matches.getFirst().getId() : null;
+        if (category == null) return null;
+
+        List<String> names = switch (category.toLowerCase(Locale.ROOT)) {
+            case "супермаркеты" -> List.of(category, "Еда");
+            case "рестораны и кафе" -> List.of(category, "Кафе и кофе", "Еда");
+            case "аптеки", "медицина" -> List.of(category, "Здоровье");
+            case "прочие операции", "перевод сбп", "возврат, отмена операции" -> List.of();
+            default -> List.of(category);
+        };
+        for (String name : names) {
+            var matches = visible.stream()
+                    .filter(c -> c.getType() == type && c.getName().equalsIgnoreCase(name)).toList();
+            if (matches.size() > 1) return null;
+            if (matches.size() == 1) return matches.getFirst().getId();
+        }
+        return null;
     }
 
     private static String hash(byte[] bytes) {

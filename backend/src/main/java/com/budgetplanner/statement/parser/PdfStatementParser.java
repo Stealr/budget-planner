@@ -14,10 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Explicit interchange layout for text PDFs. A bank-specific adapter can be
- * substituted once a sample and its layout are agreed.
- */
 @Component
 public class PdfStatementParser {
     private static final String HEADER = "DATE;DESCRIPTION;AMOUNT;TYPE;CATEGORY";
@@ -32,6 +28,10 @@ public class PdfStatementParser {
             var stripper = new PDFTextStripper();
             stripper.setSortByPosition(false);
             String text = stripper.getText(pdf);
+            if (SberStatementParser.supports(text)) {
+                stripper.setSortByPosition(true);
+                return SberStatementParser.parse(stripper.getText(pdf));
+            }
             if (text.contains("Справка по операции") && text.contains("Сбербанк")) {
                 List<ParsedStatementRow> result = new ArrayList<>();
                 for (int page = 1; page <= pdf.getNumberOfPages(); page++) {

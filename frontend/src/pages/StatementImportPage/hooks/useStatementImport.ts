@@ -8,7 +8,7 @@ import {
     useUploadStatement,
 } from '../../../hooks/api/statements';
 import type { StatementPreview } from '../../../types/statements';
-import { apiErrorMessage, apiErrorStatus } from '../../../utils/apiError';
+import { apiErrorDetail, apiErrorMessage, apiErrorStatus } from '../../../utils/apiError';
 import { amountSchema, amountToNumber } from '../../../utils/format';
 import { confirmedRow, draftFromRow, validateRow, type RowDraft } from './validation';
 
@@ -84,9 +84,14 @@ export function useStatementImport() {
         try {
             show(await upload.mutateAsync(file));
         } catch (e) {
+            const detail = apiErrorDetail(e);
+            const invalidFile = detail.includes('totals do not match')
+                ? 'Суммы распознанных операций не совпали с итогами выписки. Импорт остановлен. Скачайте исходный PDF из Сбербанк Онлайн повторно.'
+                : 'Не удалось прочитать PDF полностью. Используйте текстовую выписку по платёжному счёту или справку по операции из Сбербанк Онлайн, без пароля.';
+
             setError(
                 apiErrorMessage(e, 'Не удалось разобрать PDF.', {
-                    400: 'Формат PDF не поддерживается или файл повреждён. Используйте текстовую справку Сбербанк Онлайн.',
+                    400: invalidFile,
                     413: 'Размер файла превышает 10 МБ.',
                 }),
             );

@@ -499,4 +499,64 @@ class BusinessIntegrationTest {
         assertThat(transactions.list(owner, null, null, null, null, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(1);
     }
 
+
+    private byte[] sberPeriodPdf(String filename) throws java.io.IOException {
+        var resource = new org.springframework.core.io.ClassPathResource("statements/" + filename);
+        try (var input = resource.getInputStream()) {
+            return input.readAllBytes();
+        }
+    }
+
+    @Test
+    void periodStatementsReusePreviewConfirmationAndDetectOverlappingPeriods() throws Exception {
+        var food = categories.list(owner, false).stream().filter(c -> c.name().equals("Еда")).findFirst().orElseThrow();
+        var cafe = categories.create(owner, new CategoryRequest("Кафе и кофе", CategoryType.EXPENSE));
+        byte[] file = sberPeriodPdf("sber-period.pdf");
+        var preview = statements.upload(owner, file);
+
+        assertThat(preview.rows()).hasSize(3);
+        assertThat(preview.rows().getFirst().categoryId()).isEqualTo(food.id());
+        assertThat(preview.rows().get(1).categoryId()).isEqualTo(cafe.id());
+        assertThat(preview.rows().getLast().categoryId()).isNull();
+        assertThat(preview.rows().getLast().type()).isEqualTo(CategoryType.INCOME);
+        assertThat(preview.rows().getLast().errors()).contains("Select an active category");
+        assertThat(preview.rows()).allSatisfy(row ->
+                assertThat(row.rawText()).doesNotContain("DEMO CLIENT", "****", "00000 000", "012345"));
+
+        var selected = preview.rows().subList(0, 2).stream().map(row ->
+                new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(row.id(),
+                        new TransactionRequest(row.amount(), row.type(), row.categoryId(), row.description(),
+                                row.transactionDate(), com.budgetplanner.transaction.entity.TransactionSource.CARD), false))
+                .toList();
+        var request = new com.budgetplanner.statement.dto.StatementConfirmationRequest(selected);
+        var confirmed = statements.confirm(owner, preview.batchId(), request);
+        assertThat(confirmed.rows().subList(0, 2)).allSatisfy(row -> assertThat(row.transactionId()).isNotNull());
+        assertThat(confirmed.rows().getLast().transactionId()).isNull();
+        assertThat(statements.upload(owner, file).batchId()).isEqualTo(preview.batchId());
+        statements.confirm(owner, preview.batchId(), request);
+        assertThat(transactions.summary(owner, null, null, null, null, null).expenses()).isEqualByComparingTo("190.25");
+        assertThat(transactions.summary(owner, null, null, null, null, null).income()).isEqualByComparingTo("0");
+
+        var overlap = statements.upload(owner, sberPeriodPdf("sber-period-overlap.pdf"));
+        assertThat(overlap.rows()).hasSize(1).allSatisfy(row -> assertThat(row.possibleDuplicate()).isTrue());
+        var duplicate = overlap.rows().getFirst();
+        var duplicateRequest = confirmRows(new com.budgetplanner.statement.dto.StatementConfirmationRequest.ConfirmedRow(
+                duplicate.id(), new TransactionRequest(duplicate.amount(), duplicate.type(), duplicate.categoryId(),
+                duplicate.description(), duplicate.transactionDate()), false));
+        assertThatThrownBy(() -> statements.confirm(owner, overlap.batchId(), duplicateRequest))
+                .isInstanceOf(BusinessConflictException.class);
+        assertThat(transactions.list(owner, null, null, null, null, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(2);
+    }
+
+    @Test
+    void invalidPeriodTotalsDoNotCreatePartialImportBatches() throws Exception {
+        long before = jdbc.queryForObject("select count(*) from statement_batches where owner_id = ?", Long.class, owner);
+        byte[] broken = sberPeriodPdf("sber-period-invalid.pdf");
+
+        assertThatThrownBy(() -> statements.upload(owner, broken))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("totals");
+        assertThat(jdbc.queryForObject("select count(*) from statement_batches where owner_id = ?", Long.class, owner))
+                .isEqualTo(before);
+        assertThat(transactions.list(owner, null, null, null, null, PageRequest.of(0, 20)).getTotalElements()).isZero();
+    }
 }
