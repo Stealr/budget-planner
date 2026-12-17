@@ -173,6 +173,45 @@ test('источники, сводки, цели, платежи, импорт �
     expect(food.id).toBeTruthy();
 });
 
+test('календарь показывает регулярный платёж при переключении месяцев', async ({ page }) => {
+    const headers = await register(page);
+    const categories = await (await page.request.get('/api/v1/categories', { headers })).json();
+    const expense = categories.find((category: { type: string }) => category.type === 'EXPENSE');
+    const today = new Date();
+    const dateLabel = today.toISOString().slice(0, 10).split('-').reverse().join('.');
+    const payment = await page.request.post('/api/v1/recurring-payments', {
+        headers,
+        data: {
+            name: 'Общежитие',
+            amount: 1500,
+            source: 'CARD',
+            categoryId: expense.id,
+            dayOfMonth: today.getUTCDate(),
+            remindersEnabled: false,
+        },
+    });
+    expect(payment.ok()).toBe(true);
+
+    await page.goto('/recurring');
+    const calendar = page.getByRole('region', { name: 'Календарь платежей' });
+    await expect(calendar.getByRole('button', { name: `${dateLabel}, платежей: 1` })).toBeVisible();
+    await expect(calendar.getByText('Общежитие', { exact: true }).last()).toBeVisible();
+    await expect(calendar.getByText(/1\s500,00\s₽/)).toBeVisible();
+    await calendar.getByRole('button', { name: 'Следующий месяц' }).click();
+    await expect(calendar.getByRole('button', { name: `${dateLabel}, платежей: 1` })).toHaveCount(
+        0,
+    );
+
+    const nextMonthEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 2, 0));
+    nextMonthEnd.setUTCDate(Math.min(today.getUTCDate(), nextMonthEnd.getUTCDate()));
+    const nextDateLabel = nextMonthEnd.toISOString().slice(0, 10).split('-').reverse().join('.');
+    await calendar.getByRole('button', { name: `${nextDateLabel}, платежей: 1` }).click();
+    await expect(
+        calendar.getByRole('heading', { name: `Платежи на ${nextDateLabel}` }),
+    ).toBeVisible();
+    await expect(calendar.getByText(/1\s500,00\s₽/)).toBeVisible();
+});
+
 test('новые страницы помещаются на экране 360 px', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     const headers = await register(page);

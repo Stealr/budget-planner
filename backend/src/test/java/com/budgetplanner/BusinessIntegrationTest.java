@@ -187,6 +187,32 @@ class BusinessIntegrationTest {
         categories.delete(owner,cat.id());
     }
 
+    @Test void paymentCalendarClampsDatesAndPreservesConfirmedOccurrences() {
+        var rent = categories.create(owner, new CategoryRequest("Rent", CategoryType.EXPENSE));
+        var payment = recurring.create(owner, new RecurringPaymentRequest("Rent", money("1500"),
+                rent.id(), 31, false));
+        var dueDate = MONTH.atEndOfMonth();
+        assertThat(recurring.calendar(owner, MONTH)).singleElement().satisfies(occurrence -> {
+            assertThat(occurrence.dueDate()).isEqualTo(dueDate);
+            assertThat(occurrence.confirmed()).isFalse();
+        });
+        assertThat(recurring.calendar(other, MONTH)).isEmpty();
+
+        recurring.confirm(owner, payment.id(), dueDate);
+        recurring.update(owner, payment.id(), new RecurringPaymentRequest("Rent", money("1500"),
+                rent.id(), 28, false));
+        assertThat(recurring.calendar(owner, MONTH))
+                .singleElement().satisfies(occurrence -> {
+                    assertThat(occurrence.dueDate()).isEqualTo(dueDate);
+                    assertThat(occurrence.confirmed()).isTrue();
+                });
+        assertThat(recurring.calendar(owner, MONTH.plusMonths(1)))
+                .singleElement().satisfies(occurrence -> {
+                    assertThat(occurrence.dueDate()).isEqualTo(MONTH.plusMonths(1).atDay(28));
+                    assertThat(occurrence.confirmed()).isFalse();
+                });
+    }
+
 
     @Test
     void simultaneousRetriesCreditOneContributionAndCreateOneExpense() throws Exception {

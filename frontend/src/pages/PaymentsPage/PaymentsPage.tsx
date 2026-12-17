@@ -6,6 +6,7 @@ import { sourceLabels } from '../../types/transactions';
 import { apiErrorMessage } from '../../utils/apiError';
 import { formatMoney } from '../../utils/format';
 import PaymentDialog from './components/PaymentDialog';
+import PaymentCalendar from './components/PaymentCalendar';
 import { usePaymentsPage } from './hooks/usePaymentsPage';
 
 export default function PaymentsPage() {
@@ -23,6 +24,7 @@ export default function PaymentsPage() {
                 Напоминания появляются за три дня до срока и в день платежа. Даты считаются в UTC.
             </Typography>
 
+            <PaymentCalendar />
             <QueryFeedback query={page.query} />
 
             {page.query.data?.length === 0 && (

@@ -10,6 +10,13 @@ export type PaymentInput = {
     source: TransactionSource;
 };
 export type Payment = PaymentInput & { id: number; categoryName: string };
+export type PaymentOccurrence = {
+    paymentId: number;
+    name: string;
+    amount: number;
+    dueDate: string;
+    confirmed: boolean;
+};
 export type Reminder = {
     paymentId: number;
     name: string;

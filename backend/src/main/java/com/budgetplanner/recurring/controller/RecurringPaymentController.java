@@ -2,6 +2,7 @@ package com.budgetplanner.recurring.controller;
 
 import com.budgetplanner.auth.security.CurrentUserId;
 import com.budgetplanner.recurring.dto.PaymentConfirmationResponse;
+import com.budgetplanner.recurring.dto.PaymentOccurrenceResponse;
 import com.budgetplanner.recurring.dto.PaymentReminderResponse;
 import com.budgetplanner.recurring.dto.RecurringPaymentRequest;
 import com.budgetplanner.recurring.dto.RecurringPaymentResponse;
@@ -16,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 
 @Tag(name = "Recurring payments", description = "Monthly payment settings, reminders and confirmations")
@@ -36,6 +38,13 @@ public class RecurringPaymentController {
     @GetMapping
     public List<RecurringPaymentResponse> list(@Parameter(hidden = true) @CurrentUserId Long ownerId) {
         return payments.list(ownerId);
+    }
+
+    @GetMapping("/calendar")
+    public List<PaymentOccurrenceResponse> calendar(
+            @Parameter(hidden = true) @CurrentUserId Long ownerId,
+            @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth month) {
+        return payments.calendar(ownerId, month);
     }
 
     @PutMapping("/{paymentId}")
