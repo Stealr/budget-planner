@@ -6,6 +6,7 @@ import com.budgetplanner.category.repository.CategoryRepository;
 import com.budgetplanner.common.exception.BusinessConflictException;
 import com.budgetplanner.common.exception.ResourceNotFoundException;
 import com.budgetplanner.recurring.dto.PaymentConfirmationResponse;
+import com.budgetplanner.recurring.dto.PaymentOccurrenceResponse;
 import com.budgetplanner.recurring.dto.PaymentReminderResponse;
 import com.budgetplanner.recurring.dto.RecurringPaymentRequest;
 import com.budgetplanner.recurring.dto.RecurringPaymentResponse;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -45,6 +47,24 @@ public class RecurringPaymentService {
     @Transactional(readOnly = true)
     public List<RecurringPaymentResponse> list(Long ownerId) {
         return payments.findAllForOwner(ownerId).stream().map(RecurringPaymentService::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<PaymentOccurrenceResponse> calendar(Long ownerId, YearMonth month) {
+        var monthStart = month.atDay(1);
+        var confirmedDates = confirmations.findForOwnerInMonths(ownerId, monthStart, monthStart)
+                .stream().collect(Collectors.toMap(c -> c.getPayment().getId(), PaymentConfirmation::getDueDate));
+        return payments.findAllForOwner(ownerId).stream()
+                .map(payment -> {
+                    var confirmedDate = confirmedDates.get(payment.getId());
+                    var dueDate = confirmedDate == null
+                            ? MonthlyPaymentSchedule.dueDate(month, payment.getDayOfMonth()) : confirmedDate;
+                    return new PaymentOccurrenceResponse(payment.getId(), payment.getName(),
+                            payment.getAmount(), dueDate, confirmedDate != null);
+                })
+                .sorted(Comparator.comparing(PaymentOccurrenceResponse::dueDate)
+                        .thenComparing(PaymentOccurrenceResponse::paymentId))
+                .toList();
     }
 
     @Transactional

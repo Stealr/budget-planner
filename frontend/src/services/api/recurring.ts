@@ -1,9 +1,23 @@
-import type { Confirmation, Payment, PaymentInput, Reminder } from '../../types/recurring';
+import type {
+    Confirmation,
+    Payment,
+    PaymentInput,
+    PaymentOccurrence,
+    Reminder,
+} from '../../types/recurring';
 import { apiClient } from '../apiClient';
 
 export async function getPayments(signal?: AbortSignal) {
     const { data } = await apiClient.get<Payment[]>('v1/recurring-payments', { signal });
 
+    return data;
+}
+
+export async function getPaymentCalendar(month: string, signal?: AbortSignal) {
+    const { data } = await apiClient.get<PaymentOccurrence[]>('v1/recurring-payments/calendar', {
+        params: { month },
+        signal,
+    });
     return data;
 }
 

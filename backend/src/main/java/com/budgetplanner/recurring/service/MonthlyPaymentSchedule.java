@@ -18,7 +18,7 @@ final class MonthlyPaymentSchedule {
         return today.plusDays(REMINDER_DAYS);
     }
 
-    private static LocalDate dueDate(YearMonth month, int dayOfMonth) {
+    static LocalDate dueDate(YearMonth month, int dayOfMonth) {
         return month.atDay(Math.min(dayOfMonth, month.lengthOfMonth()));
     }
 }
