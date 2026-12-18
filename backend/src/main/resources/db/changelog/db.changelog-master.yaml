@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/changes/001-create-categories.yaml
+  - include:
+      file: db/changelog/changes/002-create-transactions.yaml
+  - include:
+      file: db/changelog/changes/003-add-accounts.yaml
+  - include:
+      file: db/changelog/changes/004-add-category-catalog-and-archive.yaml
+  - include:
+      file: db/changelog/changes/005-create-monthly-limits.yaml
+  - include:
+      file: db/changelog/changes/006-add-transaction-and-limit-owners.yaml
+  - include:
+      file: db/changelog/changes/007-index-transactions-for-dashboard.yaml
+  - include:
+      file: db/changelog/changes/008-create-savings-goals.yaml
+  - include:
+      file: db/changelog/changes/009-create-recurring-payments.yaml
+  - include:
+      file: db/changelog/changes/010-operation-source-and-statements.yaml

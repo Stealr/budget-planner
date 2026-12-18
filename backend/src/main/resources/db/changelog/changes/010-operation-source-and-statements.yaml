@@ -1,0 +1,154 @@
+databaseChangeLog:
+  - changeSet:
+      id: 010-operation-source-and-statements
+      author: budget-planner
+      changes:
+        - addColumn:
+            tableName: transactions
+            columns:
+              - column:
+                  name: source
+                  type: VARCHAR(10)
+                  defaultValue: CARD
+                  constraints:
+                    nullable: false
+        - addColumn:
+            tableName: recurring_payments
+            columns:
+              - column:
+                  name: source
+                  type: VARCHAR(10)
+                  defaultValue: CARD
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: transactions
+            indexName: idx_transactions_owner_source_date
+            columns:
+              - column:
+                  name: owner_id
+              - column:
+                  name: source
+              - column:
+                  name: transaction_date
+        - createTable:
+            tableName: statement_batches
+            columns:
+              - column:
+                  name: id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: owner_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: file_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: confirmed_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: statement_batches
+            columnNames: owner_id, file_hash
+            constraintName: uq_statement_batches_owner_file
+        - addForeignKeyConstraint:
+            baseTableName: statement_batches
+            baseColumnNames: owner_id
+            referencedTableName: user_accounts
+            referencedColumnNames: id
+            constraintName: fk_statement_batches_owner
+            onDelete: CASCADE
+        - createTable:
+            tableName: statement_rows
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: batch_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: row_number
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: raw_text
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: transaction_date
+                  type: DATE
+              - column:
+                  name: description
+                  type: VARCHAR(500)
+              - column:
+                  name: amount
+                  type: NUMERIC(19,2)
+              - column:
+                  name: type
+                  type: VARCHAR(20)
+              - column:
+                  name: bank_category
+                  type: VARCHAR(100)
+              - column:
+                  name: category_id
+                  type: BIGINT
+              - column:
+                  name: transaction_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableName: statement_rows
+            baseColumnNames: batch_id
+            referencedTableName: statement_batches
+            referencedColumnNames: id
+            constraintName: fk_statement_rows_batch
+            onDelete: CASCADE
+        - addForeignKeyConstraint:
+            baseTableName: statement_rows
+            baseColumnNames: category_id
+            referencedTableName: categories
+            referencedColumnNames: id
+            constraintName: fk_statement_rows_category
+            onDelete: SET NULL
+        - addForeignKeyConstraint:
+            baseTableName: statement_rows
+            baseColumnNames: transaction_id
+            referencedTableName: transactions
+            referencedColumnNames: id
+            constraintName: fk_statement_rows_transaction
+            onDelete: SET NULL
+        - addUniqueConstraint:
+            tableName: statement_rows
+            columnNames: batch_id, row_number
+            constraintName: uq_statement_rows_batch_number
+        - createIndex:
+            tableName: statement_rows
+            indexName: idx_statement_rows_category
+            columns:
+              - column:
+                  name: category_id
+        - createIndex:
+            tableName: statement_rows
+            indexName: idx_statement_rows_transaction
+            columns:
+              - column:
+                  name: transaction_id
